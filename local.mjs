@@ -5,12 +5,31 @@ import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {randomUUID} from 'node:crypto';
 import {chatGPT} from './chatgpt.mjs';
+import {autonomousRuns} from './autonomy.mjs';
 import {ensure,field,json,body,failure} from './shared.mjs';
 
 export function makeLocal({port,hub,ai,db}){
   const origin='http://127.0.0.1:'+port;
   db.exec('CREATE TABLE IF NOT EXISTS outbox(hub TEXT,owner TEXT,id TEXT,run TEXT,result TEXT,PRIMARY KEY(hub,owner,id))');
   let key='',me=null,busy=false;
+  let sessionVersion=0;
+  const planServices=new Map();
+  function leaderPlan(){
+    ensure(me?.role==='leader','Khusus leader.',403);
+    const owner=me.id;
+    if(!planServices.has(owner)){
+      const service=autonomousRuns(db,async(instructions,input,wantsJSON)=>{
+        ensure(me?.id===owner && ai.status().connected && service.authorizedVersion===sessionVersion,'Sesi leader berubah atau kedaluwarsa. Hubungkan kembali untuk perintah baru.',401);
+        let output;
+        try{output=await ai.generate(JSON.stringify(input),instructions);}
+        catch(error){throw new Error('Paket ChatGPT leader gagal memproses permintaan. Periksa koneksi, izin workspace, dan batas pemakaian.'+(error.status?' ('+error.status+')':''));}
+        ensure(service.authorizedVersion===sessionVersion,'Otorisasi leader telah berubah.',401);
+        return wantsJSON?JSON.parse(output.trim().replace(/^```(?:json)?\s*|\s*```$/gi,'')):output;
+      },undefined,JSON.stringify([hub,owner]));
+      planServices.set(owner,service);
+    }
+    return planServices.get(owner);
+  }
   async function api(path,data,credential=key){
     const r=await fetch(new URL(path,hub),{method:data?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(12000),
       headers:{authorization:'Bearer '+credential,'content-type':'application/json'},...(data?{body:JSON.stringify(data)}:{})});
@@ -52,7 +71,8 @@ export function makeLocal({port,hub,ai,db}){
       }
       if(req.method==='GET' && url.pathname==='/state'){
         const board=me?await api('/board'):null;
-        return json(res,{board,account:ai.status(),busy,pending:me?queued().map(t=>t.id):[]});
+        return json(res,{board,account:ai.status(),busy,pending:me?queued().map(t=>t.id):[],
+          ...(me?.role==='leader'?{planRuns:leaderPlan().history()}:{})});
       }
       ensure(req.method==='POST' && req.headers.origin===origin,'Aksi harus berasal dari dashboard lokal.',403);
       const data=await body(req);
@@ -63,14 +83,24 @@ export function makeLocal({port,hub,ai,db}){
         if(url.pathname==='/join'){
           const token=field(data.key,120);
           const board=await api('/board',null,token);
-          if(me && me.id!==board.me.id) ai.logout();
+          if(me && me.id!==board.me.id){sessionVersion++;ai.logout();}
           key=token;me=board.me;
         } else {
           ensure(me,'Masuk ke tim dulu.',401);
           switch(url.pathname){
-            case '/login':out=await ai.login();break;
-            case '/logout':ai.logout();break;
-            case '/leave':ai.logout();me=null;key='';break;
+            case '/login':sessionVersion++;out=await ai.login();break;
+            case '/logout':sessionVersion++;ai.logout();break;
+            case '/leave':sessionVersion++;ai.logout();me=null;key='';break;
+            case '/leader-plan':{
+              const service=leaderPlan();
+              ensure(data.useLeaderPlan===true && ai.status().connected,'Hubungkan dan izinkan penggunaan paket leader untuk perintah ini.',403);
+              const board=await api('/board');
+              ensure(board.me.role==='leader' && board.me.id===me.id,'Akses leader diperlukan.',403);
+              const activeRun=service.history().find(run=>run.state==='active');
+              ensure(!activeRun || activeRun.id===data.id,'Satu pekerjaan otonom masih berjalan.',409);
+              if(!activeRun)service.authorizedVersion=sessionVersion;
+              out=service.start(data.id,data.goal);break;
+            }
             case '/member':out=await api('/members',{name:data.name});break;
             case '/tasks':out=await api('/tasks',{tasks:data.tasks});break;
             case '/run':await run(field(data.id,64));break;

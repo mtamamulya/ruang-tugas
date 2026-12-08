@@ -34,12 +34,21 @@ test('leader → anggota → hasil, pembatasan peran, dan percobaan ulang pengir
   };
  }
  let owner;
- const main=await client({status:()=>({connected:true}),generate:async()=>JSON.stringify([{title:'Riset',brief:'Buat ringkasan.',owner}])});
+ const leaderOutputs=[JSON.stringify({criteria:'Ada salam',tasks:[{name:'Penulis',brief:'Tulis salam'}]}),'Halo',JSON.stringify({decision:'accept',final:'Halo tim!'})];
+ const main=await client({status:()=>({connected:true}),generate:async()=>leaderOutputs.shift() ?? JSON.stringify([{title:'Riset',brief:'Buat ringkasan.',owner}])});
  const member=await client({status:()=>({connected:true}),generate:async()=>{calls++;return 'Ringkasan untuk leader.';}});
  assert.equal((await main('/join',{key:leader})).status,200);
  const person=await main('/member',{name:'Rina'});owner=person.id;
  assert.equal((await member('/join',{key:person.token})).status,200);
  assert.equal((await member('/member',{name:'X'})).status,403);
+ const command={id:crypto.randomUUID(),goal:'Sapa tim',useLeaderPlan:true};
+ assert.equal((await member('/leader-plan',command)).status,403);
+ assert.equal((await main('/leader-plan',{...command,useLeaderPlan:false})).status,403);
+ assert.equal((await main('/leader-plan',command)).status,200);
+ const localState=await main('/state');
+ assert.equal(localState.planRuns[0].result,'Halo tim!');
+ assert.equal(localState.board.autonomy.runs.length,0);
+ assert.equal((await member('/state')).planRuns,undefined);
  const autonomous={tasks:{mode:'autonomous',id:crypto.randomUUID(),goal:'Buat ringkasan'}};
  assert.equal((await member('/tasks',autonomous)).status,403);
  assert.equal((await main('/tasks',autonomous)).status,200);

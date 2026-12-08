@@ -48,7 +48,9 @@ Integrasi ditujukan untuk aplikasi open-source **yang dijalankan lokal**. Akses 
 
 ## Mode Otonom
 
-Di komputer hub, buat file `.env` di folder repo dan isi `OPENAI_API_KEY` dengan kunci OpenAI API milik tim. File ini diabaikan Git. Pilihan `RUANG_MODEL` mengganti model default `gpt-4.1-mini`. Mulai ulang hub memakai `npm run hub` dari folder repo. Pemakaian ditagihkan ke proyek API tersebut.
+Pilihan default **Paket ChatGPT leader** menggunakan akun yang terhubung pada klien leader. Pilih **Otonom**, tuliskan tujuan, lalu pilih **Jalankan dengan paket leader** untuk mengizinkan satu pekerjaan otomatis. Klien lokal melakukan seluruh permintaan dan menyimpan riwayatnya di perangkat leader. Biarkan proses klien menyala. Jika sesi habis atau paket mencapai batas, pekerjaan terhenti dan draf tetap tersedia. Untuk pekerjaan berikutnya, hubungkan ulang jika diperlukan.
+
+Pilihan terpisah **OpenAI API hub** memakai `OPENAI_API_KEY` di file `.env` pada komputer hub. Pilihan `RUANG_MODEL` mengganti model default `gpt-4.1-mini`. Pemakaian jalur ini ditagihkan ke proyek API. Setiap sumber memiliki riwayat sendiri.
 
 Di dashboard leader pilih **Otonom**, tuliskan hasil teks yang diinginkan, lalu pilih **Jalankan otonom** sekali. Leader menentukan kriteria dan membagi pekerjaan ke maksimal tiga agen virtual. Setiap putaran, leader membaca seluruh draf dan dapat mengembalikan bagian tertentu dengan catatan revisi. Maksimal dua putaran revisi, hingga 13 panggilan model per perintah (1 rencana, 9 draf, dan 3 pemeriksaan). Hasil akhir tersedia setelah leader menyetujuinya. Penilaian memakai model dan hanya mencakup teks yang tersedia. Mode ini tidak menjalankan kode, browsing, atau mengirim pekerjaan ke akun anggota.
 

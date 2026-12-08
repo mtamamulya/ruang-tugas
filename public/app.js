@@ -34,7 +34,7 @@ function render(){
  $('#team-mode').setAttribute('aria-pressed',String(!auto));
  $('#auto-mode').setAttribute('aria-pressed',String(auto));
  $('#auto-panel').hidden=!auto;
- $('.account').hidden=auto;
+ $('.account').hidden=auto && $('#auto-source').value==='api';
  $('.taskbook[aria-labelledby="board-title"]').hidden=auto;
  $('#room-title').textContent=auto?'Studio agen AI':'Ruang kerja';
  if(auto)renderAutonomy(board.autonomy);
@@ -119,20 +119,28 @@ function switchOffice(mode){
 }
 $('#team-mode').onclick=()=>switchOffice('team');
 $('#auto-mode').onclick=()=>switchOffice('auto');
+$('#auto-source').onchange=()=>{submission=null;autoJobId='';eventJob='';journeys.clear();render();};
 $('#auto-form').onsubmit=e=>{
  e.preventDefault();
  const goal=e.currentTarget.elements.goal.value.trim();
  if(!goal)return;
  if(submission?.goal!==goal)submission={mode:'autonomous',id:crypto.randomUUID(),goal};
  action(async()=>{
-  const response=await api('/tasks',{tasks:submission});
+  const response=$('#auto-source').value==='plan'
+   ?await api('/leader-plan',{id:submission.id,goal,useLeaderPlan:true})
+   :await api('/tasks',{tasks:submission});
   autoJobId=response.id;submission=null;$('#auto-form').reset();
  });
 };
 function renderAutonomy({enabled,runs}){
+ const usePlan=$('#auto-source').value==='plan';
+ if(usePlan){runs=state.planRuns || [];enabled=Array.isArray(state.planRuns) && state.account.connected;}
  const job=runs.find(r=>r.id===autoJobId) || runs[0];
  const active=runs.some(r=>r.state==='active');
- $('#auto-access').textContent=enabled?'Menggunakan OpenAI API hub · maksimal 3 agen dan 2 putaran revisi.':'Isi OPENAI_API_KEY pada file .env di folder repo pada komputer hub. Dashboard akan mendeteksinya otomatis.';
+ $('#auto-access').textContent=usePlan
+  ?(enabled?'Klik untuk mengizinkan perencanaan, pengerjaan, dan revisi otomatis di perangkat ini memakai paket '+state.account.name+' (maksimal 13 permintaan untuk perintah ini).':Array.isArray(state.planRuns)?'Hubungkan ChatGPT leader untuk menjalankan perintah.':'Mulai ulang klien leader untuk mengaktifkan paket ChatGPT.')
+  :enabled?'Menggunakan OpenAI API hub · maksimal 3 agen dan 2 putaran revisi.':'Isi OPENAI_API_KEY pada file .env di folder repo pada komputer hub. Dashboard akan mendeteksinya otomatis.';
+ $('#auto-form button').textContent=usePlan?'Jalankan dengan paket leader':'Jalankan dengan API';
  $('#auto-form button').disabled=!enabled || active || working;
  const leader={id:'auto-leader',role:'leader',name:'AI Leader',activity:job?.stage==='review'?'Memeriksa hasil':job?.stage==='planning'?'Menyusun rencana':'Meja leader'};
  const people=[leader,...(job?.agents || []).map((a,i)=>({id:'agent-'+i,name:a.name,role:'member',activity:a.state}))];

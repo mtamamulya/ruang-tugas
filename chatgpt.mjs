@@ -1,4 +1,4 @@
-import {createHash,randomUUID} from 'node:crypto';
+import {createHash} from 'node:crypto';
 import {readFileSync,writeFileSync,existsSync,renameSync} from 'node:fs';
 import {join} from 'node:path';
 import {createRemoteJWKSet,jwtVerify} from 'jose';
@@ -9,7 +9,7 @@ const issuer='https://auth.openai.com', resource='https://api.openai.com/v1';
 const planScope='chatgpt.tokens.use.direct';
 export function chatGPT(dir,callback){
   const file=join(dir,'registration.json');
-  const profile=existsSync(file)?JSON.parse(readFileSync(file,'utf8')):{host:randomUUID()};
+  const profile=existsSync(file)?JSON.parse(readFileSync(file,'utf8')):{};
   function save(){writeFileSync(file+'.tmp',JSON.stringify(profile),{mode:0o600});renameSync(file+'.tmp',file);}
   save();
   let pending,session;
@@ -27,7 +27,7 @@ export function chatGPT(dir,callback){
       url.search=new URLSearchParams({client_id:profile.client || 'dynamic_agent_client',response_type:'code',redirect_uri:callback,
         scope:'openid profile email resource.invoke '+planScope,resource,state:pending.state,nonce:pending.nonce,
         code_challenge_method:'S256',code_challenge:createHash('sha256').update(pending.verifier).digest('base64url'),
-        ext_agent_host_id:profile.host,...(!profile.client?{agent_name_hint:'Ruang Tugas'}:{})}).toString();
+        ...(!profile.client?{agent_name_hint:'Ruang Tugas'}:{})}).toString();
       return {url:url.href};
     },
     async callback(params){

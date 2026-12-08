@@ -87,6 +87,35 @@ $('#create').onclick=()=>{
  if(ai.disabled)panel.append(el('small','Hubungkan ChatGPT untuk menyusun rencana dengan AI.'));
 };
 let selectedDesk='',lastOffice='',officeScenes=[];
+const journeys=new Map();
+let previousTasks=new Map(),viewer='';
+const motionPreference=window.matchMedia('(prefers-reduced-motion: reduce)');
+function enqueue(owner,kind,preview=false){
+ if(motionPreference.matches)return;
+ const queue=journeys.get(owner) || [];
+ if(!preview && queue[0]?.preview)queue.length=0;
+ queue.push({kind,preview,start:null});
+ journeys.set(owner,queue);
+}
+function observeTasks(board){
+ const entering=viewer!==board.me.id;
+ if(entering){journeys.clear();previousTasks.clear();viewer=board.me.id;}
+ for(const task of [...board.tasks].reverse()){
+  const old=previousTasks.get(task.id);
+  if(old===task.state || (entering && task.state!=='ready'))continue;
+  if(!old)enqueue(task.owner,'pickup');
+  if(task.state==='done'){
+   enqueue(task.owner,'work');
+   enqueue(task.owner,'delivery');
+  }
+ }
+ previousTasks=new Map(board.tasks.map(t=>[t.id,t.state]));
+}
+$('#office-preview').onclick=()=>{
+ const p=officeScenes.flatMap(s=>s.group).find(m=>m.role==='member' && m.status!=='Bekerja' && !journeys.has(m.id));
+ if(!p)return;
+ for(const kind of ['pickup','work','delivery'])enqueue(p.id,kind,true);
+};
 function selectDesk(id){
  selectedDesk=selectedDesk===id?'':id;
  render();
@@ -94,6 +123,7 @@ function selectDesk(id){
 }
 $('#clear-filter').onclick=()=>selectDesk(selectedDesk);
 function renderOffice(board){
+ observeTasks(board);
  const staff=board.people.map(person=>{
   const tasks=board.tasks.filter(t=>t.owner===person.id);
   const status=tasks.some(t=>t.state==='running')?'Bekerja':tasks.some(t=>t.state==='ready')?'Ada tugas':tasks.length?'Hasil terkirim':'Meja siap';
@@ -108,27 +138,61 @@ function renderOffice(board){
  lastOffice=signature;officeScenes=[];
  $('#room-count').textContent=staff.length+' meja terisi';
  const floors=$('#floors');floors.replaceChildren();
- for(let i=0;i<staff.length;i+=3){
-  const group=staff.slice(i,i+3),floor=el('div',undefined,'floor');
+ const leader=staff.find(p=>p.role==='leader') || {id:'leader-desk',role:'leader',name:'Leader',station:true,status:'Meja leader'};
+ const members=staff.filter(p=>p.role!=='leader');
+ $('#office-preview').hidden=!members.length || motionPreference.matches;
+ for(let i=0;i<Math.max(1,members.length);i+=2){
+  const group=[leader,...members.slice(i,i+2)],floor=el('div',undefined,'floor');
   const canvas=el('canvas');canvas.width=480;canvas.height=160;
   canvas.setAttribute('aria-label','Kantor pixel art dengan meja '+group.map(p=>p.name).join(', '));
   canvas.onclick=e=>{
    const box=canvas.getBoundingClientRect(),x=(e.clientX-box.left)*480/box.width,y=(e.clientY-box.top)*160/box.height;
    const n=centers.findIndex(cx=>Math.abs(cx-x)<51);
-   if(group[n] && y>66 && y<150)selectDesk(group[n].id);
+   if(group[n] && !group[n].station && y>66 && y<150)selectDesk(group[n].id);
   };
   const names=el('div',undefined,'desknames');
   for(const p of group){
    const b=el('button',undefined,'deskname');b.type='button';b.setAttribute('aria-pressed',String(selectedDesk===p.id));
    b.append(el('strong',p.name),el('small',(p.role==='leader'?'Leader':'Anggota')+' · '+p.status));
-   b.onclick=()=>selectDesk(p.id);names.append(b);
+   b.disabled=!!p.station;b.onclick=()=>selectDesk(p.id);names.append(b);
   }
   floor.append(canvas,names);floors.append(floor);
-  officeScenes.push({canvas,group});paintOffice(canvas,group,0);
+  const labels=[...names.querySelectorAll('small')];
+  officeScenes.push({canvas,group,labels});paintOffice(canvas,group,0,labels);
  }
 }
 const centers=[83,240,397];
-function paintOffice(canvas,staff,frame){
+function journeyAt(person,cx,now){
+ const queue=journeys.get(person.id);
+ if(!queue?.length)return null;
+ const event=queue[0];
+ event.start??=now;
+ const elapsed=now-event.start;
+ const path=[[cx,105],[cx+51,105],[cx+51,145],[centers[0]+51,145],[centers[0]+51,112]];
+ const lengths=path.slice(1).map(([x,y],i)=>Math.abs(x-path[i][0])+Math.abs(y-path[i][1]));
+ const distance=lengths.reduce((a,b)=>a+b,0),travel=distance*7;
+ const end=event.kind==='work'?1200:travel*2+700;
+ if(elapsed>=end){
+  queue.shift();if(!queue.length)journeys.delete(person.id);
+  return journeyAt(person,cx,now);
+ }
+ const demo=event.preview?'Pratinjau · ':'';
+ if(event.kind==='work')return {typing:true,label:demo+'Mengerjakan tugas'};
+ const returning=elapsed>travel+700,atLeader=elapsed>=travel && !returning;
+ let along=Math.min(distance,(returning?end-elapsed:elapsed)/7);
+ let x=cx,y=105;
+ for(let i=0;i<lengths.length;i++){
+  const ratio=Math.min(1,along/lengths[i]);
+  x=path[i][0]+(path[i+1][0]-path[i][0])*ratio;
+  y=path[i][1]+(path[i+1][1]-path[i][1])*ratio;
+  if(along<=lengths[i])break;
+  along-=lengths[i];
+ }
+ const pickup=event.kind==='pickup';
+ const label=atLeader?(pickup?'Mengambil tugas':'Menyerahkan hasil'):returning?(pickup?'Membawa tugas':'Kembali ke meja'):(pickup?'Menuju leader':'Mengantar hasil');
+ return {x:Math.round(x),y:Math.round(y),carry:pickup?elapsed>=travel+300:elapsed<travel+300,atLeader,label:demo+label,pickup};
+}
+function paintOffice(canvas,staff,frame,labels){
  const ctx=canvas.getContext('2d'),ink='#303e46',wood='#a86849',honey='#e2ad71';
  const rect=(x,y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(x,y,w,h);};
  const box=(x,y,w,h,c)=>{rect(x,y,w,h,ink);rect(x+1,y+1,w-2,h-2,c);};
@@ -174,20 +238,29 @@ function paintOffice(canvas,staff,frame){
  // A woven runner across the shared aisle.
  box(22,144,436,12,'#70958c');rect(25,146,430,1,'#c7ceb1');rect(25,152,430,1,'#cad3b7');
  for(let x=32;x<449;x+=12){rect(x,149,4,1,'#bed1b6');dot(x+1,148,'#bed1b6');}
+ const walkers=[];
  centers.forEach((cx,index)=>{
-  const p=staff[index],active=p?.status==='Bekerja';
+  const p=staff[index],trip=p?.role==='member'?journeyAt(p,cx,performance.now()):null;
+  const active=trip?trip.typing:p?.status==='Bekerja';
+  if(p && labels?.[index]){
+   const caption=(p.role==='leader'?'Leader':'Anggota')+' · '+(trip?.label || p.status);
+   if(labels[index].textContent!==caption)labels[index].textContent=caption;
+  }
   rect(cx-46,126,96,7,'#bf9974');rect(cx-43,133,92,2,'#cea77e');
   if(p){
    let seed=0;for(const c of p.id)seed=(seed*31+c.charCodeAt(0))>>>0;
    const shirt=p.role==='leader'?'#327568':['#7475a6','#4b809c','#b06762'][seed%3];
    const skin=['#efbb91','#dca177','#c89069'][seed%3],hair=['#51403e','#513730','#674a3c'][seed%3];
    box(cx-12,88,25,23,'#526572');rect(cx-15,92,3,13,ink);rect(cx+13,92,3,13,ink);
+   if(trip && !trip.typing)walkers.push({trip,shirt,skin,hair});
+   else{
    box(cx-10,87,21,17,shirt);rect(cx-3,86,7,6,skin);
    box(cx-9,72,19,16,skin);rect(cx-10,71,20,5,hair);rect(cx-7,69,14,3,hair);
    rect(cx-9,75,4,5,hair);if(seed%2)rect(cx+6,74,4,8,hair);
    const blink=frame%12===8;
    rect(cx-4,80,2,blink?1:2,ink);rect(cx+4,80,2,blink?1:2,ink);rect(cx,85,3,1,'#a16c53');
    rect(cx-13,97,7,7,shirt);rect(cx+8,97,7,7,shirt);
+   }
   }
   box(cx-43,103,86,10,honey);rect(cx-41,104,82,2,'#f3cb91');
   box(cx-39,111,5,17,wood);box(cx+33,111,5,17,wood);
@@ -199,10 +272,31 @@ function paintOffice(canvas,staff,frame){
   if(p && active){rect(cx-7,101+(frame%2),5,3,'#e1a77b');rect(cx+6,102-(frame%2),5,3,'#e1a77b');}
   if(p?.id===selectedDesk){rect(cx-42,111,84,2,'#82cc74');}
  });
+ for(const {trip,shirt,skin,hair} of walkers){
+  const {x,y}=trip,step=trip.atLeader?0:Math.floor(performance.now()/145)%2;
+  rect(x-9,y,19,2,'#b29370');
+  box(x-7,y-10,5,10-step*2,'#47525b');box(x+2,y-10,5,8+step*2,'#47525b');
+  box(x-9,y-23-step,18,16,shirt);box(x-8,y-36-step,16,15,skin);
+  rect(x-9,y-37-step,17,5,hair);rect(x-8,y-33-step,3,4,hair);
+  dot(x-4,y-29-step,ink);dot(x+3,y-29-step,ink);
+  rect(x-11,y-18-step,4,7,skin);rect(x+8,y-18+step,4,7,skin);
+  if(trip.carry || trip.atLeader){
+   const sheetX=trip.atLeader?x-17:x+4;
+   box(sheetX,y-19,11,13,trip.pickup?'#fff2c0':'#c9ebcb');
+   rect(sheetX+3,y-15,5,1,ink);rect(sheetX+3,y-12,4,1,ink);
+  }
+ }
 }
 let officeFrame=0;
 setInterval(()=>{
- if(document.hidden || window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
- officeFrame++;for(const scene of officeScenes)paintOffice(scene.canvas,scene.group,officeFrame);
-},650);
+ if(document.hidden)return;
+ if(motionPreference.matches && !journeys.size)return;
+ if(motionPreference.matches)journeys.clear();
+ const canPreview=officeScenes.some(scene=>scene.group.some(m=>m.role==='member' && m.status!=='Bekerja' && !journeys.has(m.id)));
+ $('#office-preview').disabled=!canPreview;
+ const nextFrame=Math.floor(performance.now()/320);
+ if(!journeys.size && nextFrame===officeFrame)return;
+ officeFrame=nextFrame;
+ for(const scene of officeScenes)paintOffice(scene.canvas,scene.group,officeFrame,scene.labels);
+},80);
 await refresh();setInterval(refresh,4000);

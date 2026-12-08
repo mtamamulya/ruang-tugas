@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ruang Tugas</title><link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script></head>
+<body><header><div class="brand"><span class="mark" aria-hidden="true">▦</span> Ruang Tugas</div><span id="identity"></span></header>
+<main>
+<section id="welcome"><p class="eyebrow">WORKSPACE TIM</p><h1>Masuk ke ruang tim</h1><p>Gunakan kunci pribadi yang diberikan leader untuk membuka papan tugasmu.</p><form id="join"><label>Kunci tim<input name="key" type="password" autocomplete="off" required></label><button>Masuk ke tim</button></form></section>
+<section id="workspace" hidden>
+<div class="top"><div><p class="eyebrow">WORKSPACE TIM</p><h1>Papan tugas</h1></div><div class="actions" id="leaders" hidden><button id="invite" class="secondary">Tambah anggota</button><button id="create">Buat tugas</button></div></div>
+<div class="account"><div><strong id="acct"></strong><small>Jalankan tugas memakai paket ChatGPT milikmu.</small></div><div class="actions"><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Pemakaian</a><button class="secondary" id="connect"></button></div></div>
+<div id="board"></div><footer><span id="sync">Sinkronisasi otomatis</span><button class="plain" id="leave">Keluar dari tim</button></footer>
+</section>
+<p id="notice" role="status" hidden></p>
+</main>
+<dialog id="modal"><div id="modalbody"></div><button id="close" class="plain">Tutup</button></dialog>
+</body></html>

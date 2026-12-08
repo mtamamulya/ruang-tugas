@@ -1,0 +1,6 @@
+{
+  "name": "ruang-tugas", "version": "0.1.0", "private": true, "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": { "start": "node local.mjs", "hub": "node hub.mjs", "test": "node --test workflow.test.mjs" },
+  "dependencies": { "jose": "^6.1.0", "openai": "^6.0.0" }
+}

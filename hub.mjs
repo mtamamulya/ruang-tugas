@@ -5,8 +5,10 @@ import {resolve,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {randomUUID} from 'node:crypto';
 import {ensure,field,json,body,secret,hash,failure} from './shared.mjs';
+import {apiProvider,autonomousRuns} from './autonomy.mjs';
 
-export function makeHub(db, provision) {
+export function makeHub(db, provision, generate) {
+  const autonomy=autonomousRuns(db,generate,generate===undefined?apiProvider:undefined);
   db.exec(`PRAGMA journal_mode=WAL;
     CREATE TABLE IF NOT EXISTS people(id TEXT PRIMARY KEY,name TEXT NOT NULL,role TEXT NOT NULL,keyhash TEXT UNIQUE);
     CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,title TEXT,brief TEXT,owner TEXT REFERENCES people(id),
@@ -26,13 +28,14 @@ export function makeHub(db, provision) {
       if(req.method==='GET' && req.url==='/board') {
         const people=leader ? db.prepare('SELECT id,name,role FROM people ORDER BY rowid').all() : [me];
         const tasks=db.prepare('SELECT id,title,brief,owner,state,result,created,lease FROM tasks WHERE ? OR owner=? ORDER BY created DESC,rowid DESC').all(Number(leader),me.id);
-        return json(res,{me,people,tasks});
+        return json(res,{me,people,tasks,...(leader?{autonomy:{enabled:autonomy.enabled,runs:autonomy.history()}}:{})});
       }
       ensure(req.method==='POST','Rute tidak tersedia.',404);
       const data=await body(req);
       if(req.url==='/members' || req.url==='/tasks') {
         ensure(leader,'Hanya leader yang dapat membagikan tugas.',403);
         if(req.url==='/members') return json(res,person(field(data.name,60),'member'),201);
+        if(data.tasks?.mode==='autonomous')return json(res,autonomy.start(data.tasks.id,data.tasks.goal),202);
         ensure(Array.isArray(data.tasks) && data.tasks.length>0 && data.tasks.length<=20,'Jumlah tugas harus 1–20.');
         db.exec('BEGIN IMMEDIATE');
         try {

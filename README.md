@@ -46,6 +46,14 @@ Integrasi ditujukan untuk aplikasi open-source **yang dijalankan lokal**. Akses 
 - [Pengaturan paket Business](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)
 - [Ketentuan Sign in with ChatGPT](https://openai.com/policies/sign-in-with-chatgpt-terms/)
 
+## Mode Otonom
+
+Di komputer hub, buat file `.env` di folder repo dan isi `OPENAI_API_KEY` dengan kunci OpenAI API milik tim. File ini diabaikan Git. Pilihan `RUANG_MODEL` mengganti model default `gpt-4.1-mini`. Mulai ulang hub memakai `npm run hub` dari folder repo. Pemakaian ditagihkan ke proyek API tersebut.
+
+Di dashboard leader pilih **Otonom**, tuliskan hasil teks yang diinginkan, lalu pilih **Jalankan otonom** sekali. Leader menentukan kriteria dan membagi pekerjaan ke maksimal tiga agen virtual. Setiap putaran, leader membaca seluruh draf dan dapat mengembalikan bagian tertentu dengan catatan revisi. Maksimal dua putaran revisi, hingga 13 panggilan model per perintah (1 rencana, 9 draf, dan 3 pemeriksaan). Hasil akhir tersedia setelah leader menyetujuinya. Penilaian memakai model dan hanya mencakup teks yang tersedia. Mode ini tidak menjalankan kode, browsing, atau mengirim pekerjaan ke akun anggota.
+
+Kantor menampilkan pengambilan tugas, penyerahan draf, pemeriksaan, dan pengambilan revisi. Klik meja untuk membaca draf agen. Hub menyimpan pekerjaan dan riwayat di SQLite. Jika hub berhenti saat ada pekerjaan aktif, status menjadi terhenti saat hub dinyalakan lagi. Draf terakhir tetap dapat dibaca; delapan perintah terbaru ditampilkan di dashboard.
+
 ## Verifikasi
 
 Jalankan `npm test`. Tes menjalankan hub dan dua klien HTTP dengan penyedia AI pengganti. Tes mencakup rencana AI, penugasan, pembatasan akun, penolakan origin asing, pengiriman hasil setelah gangguan jaringan, dan pencegahan eksekusi ganda. Untuk uji integrasi nyata, gunakan dua akun yang diizinkan dan satu tugas teks kecil. Tes otomatis tidak menggunakan kuota Business.

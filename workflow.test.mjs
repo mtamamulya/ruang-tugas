@@ -9,7 +9,8 @@ const memory=()=>new DatabaseSync(':memory:');
 async function listen(server,port=0){server.listen(port,'127.0.0.1');await once(server,'listening');return 'http://127.0.0.1:'+server.address().port;}
 test('leader → anggota → hasil, pembatasan peran, dan percobaan ulang pengiriman',async t=>{
  let leader;
- const hub=makeHub(memory(),key=>leader=key);
+ const responses=[{criteria:'Ada ringkasan',tasks:[{name:'Penulis',brief:'Rangkum'}]},'Draf',{decision:'accept',final:'Ringkasan final'}];
+ const hub=makeHub(memory(),key=>leader=key,async()=>responses.shift());
  const hubURL=await listen(hub);
  t.after(()=>hub.close());
  let drop=true,calls=0;
@@ -39,6 +40,11 @@ test('leader → anggota → hasil, pembatasan peran, dan percobaan ulang pengir
  const person=await main('/member',{name:'Rina'});owner=person.id;
  assert.equal((await member('/join',{key:person.token})).status,200);
  assert.equal((await member('/member',{name:'X'})).status,403);
+ const autonomous={tasks:{mode:'autonomous',id:crypto.randomUUID(),goal:'Buat ringkasan'}};
+ assert.equal((await member('/tasks',autonomous)).status,403);
+ assert.equal((await main('/tasks',autonomous)).status,200);
+ assert.equal((await main('/state')).board.autonomy.runs[0].result,'Ringkasan final');
+ assert.equal((await member('/state')).board.autonomy,undefined);
  assert.equal((await member('/run',{id:'x'},'https://other.example')).status,403);
  const plan=await main('/plan',{goal:'Rangkum laporan'});
  assert.equal((await main('/tasks',plan)).status,200);

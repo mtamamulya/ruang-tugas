@@ -29,8 +29,17 @@ function render(){
  $('#welcome').hidden=!!board;$('#workspace').hidden=!board;
  $('#identity').textContent=board?board.me.name+' · '+(board.me.role==='leader'?'Leader':'Anggota'):'';
  if(!board)return;
- renderOffice(board);
- $('#leaders').hidden=board.me.role!=='leader';
+ const auto=!!board.autonomy && officeMode==='auto';
+ $('#mode-switch').hidden=!board.autonomy;
+ $('#team-mode').setAttribute('aria-pressed',String(!auto));
+ $('#auto-mode').setAttribute('aria-pressed',String(auto));
+ $('#auto-panel').hidden=!auto;
+ $('.account').hidden=auto;
+ $('.taskbook[aria-labelledby="board-title"]').hidden=auto;
+ $('#room-title').textContent=auto?'Studio agen AI':'Ruang kerja';
+ if(auto)renderAutonomy(board.autonomy);
+ else renderOffice(board);
+ $('#leaders').hidden=board.me.role!=='leader' || auto;
  $('#acct').textContent=account.connected?'ChatGPT · '+account.name:'ChatGPT belum terhubung';
  $('#connect').textContent=account.connected?'Putuskan akun':'Hubungkan ChatGPT';
  $('#sync').textContent=state.busy?'Proses lokal sedang berjalan':'Tersinkron dengan hub';
@@ -104,6 +113,65 @@ $('#create').onclick=()=>{
  if(ai.disabled)panel.append(el('small','Hubungkan ChatGPT untuk menyusun rencana dengan AI.'));
 };
 let selectedDesk='',lastOffice='',officeScenes=[];
+let officeMode='team',autoJobId='',autoSignature='',eventJob='',seenEvents=0,submission=null;
+function switchOffice(mode){
+ officeMode=mode;selectedDesk='';lastOffice='';journeys.clear();render();
+}
+$('#team-mode').onclick=()=>switchOffice('team');
+$('#auto-mode').onclick=()=>switchOffice('auto');
+$('#auto-form').onsubmit=e=>{
+ e.preventDefault();
+ const goal=e.currentTarget.elements.goal.value.trim();
+ if(!goal)return;
+ if(submission?.goal!==goal)submission={mode:'autonomous',id:crypto.randomUUID(),goal};
+ action(async()=>{
+  const response=await api('/tasks',{tasks:submission});
+  autoJobId=response.id;submission=null;$('#auto-form').reset();
+ });
+};
+function renderAutonomy({enabled,runs}){
+ const job=runs.find(r=>r.id===autoJobId) || runs[0];
+ const active=runs.some(r=>r.state==='active');
+ $('#auto-access').textContent=enabled?'Menggunakan OpenAI API hub · maksimal 3 agen dan 2 putaran revisi.':'Isi OPENAI_API_KEY pada file .env di folder repo pada komputer hub. Dashboard akan mendeteksinya otomatis.';
+ $('#auto-form button').disabled=!enabled || active || working;
+ const leader={id:'auto-leader',role:'leader',name:'AI Leader',activity:job?.stage==='review'?'Memeriksa hasil':job?.stage==='planning'?'Menyusun rencana':'Meja leader'};
+ const people=[leader,...(job?.agents || []).map((a,i)=>({id:'agent-'+i,name:a.name,role:'member',activity:a.state}))];
+ renderOffice({me:leader,people,tasks:[]});
+ $('#office-preview').hidden=true;
+ if(job){
+  if(eventJob!==job.id){journeys.clear();eventJob=job.id;seenEvents=job.state==='active'?0:job.events.length;}
+  for(const ev of job.events.slice(seenEvents)){
+   if(ev.stage==='assigned' || ev.stage==='revision')enqueue('agent-'+ev.agent,'pickup');
+   if(ev.stage==='submitted'){enqueue('agent-'+ev.agent,'work');enqueue('agent-'+ev.agent,'delivery');}
+  }
+  seenEvents=job.events.length;
+ }
+ const sig=JSON.stringify([job,runs.map(r=>r.id)]);
+ if(sig===autoSignature)return;
+ autoSignature=sig;
+ const out=$('#auto-runs');out.replaceChildren();
+ if(!job)return;
+ if(runs.length>1){
+  const picker=input(out,'Riwayat perintah','select');
+  for(const r of runs)picker.add(new Option(r.goal.slice(0,80),r.id));
+  picker.value=job.id;picker.onchange=()=>{autoJobId=picker.value;render();};
+ }
+ out.append(el('h3',job.goal),el('p',job.message));
+ if(job.criteria)out.append(el('small','Kriteria leader · '+job.criteria));
+ for(const [i,a] of job.agents.entries()){
+  const row=el('div',undefined,'agent-review');row.id='report-agent-'+i;
+  row.append(el('strong',a.name+' · '+a.state),el('p',a.brief));
+  if(a.note)row.append(el('small','Catatan review · '+a.note));
+  if(a.draft){
+   const details=el('details');details.append(el('summary','Baca draf'),el('pre',a.draft));row.append(details);
+  }
+  out.append(row);
+ }
+ const log=el('ol');
+ for(const entry of job.events)log.append(el('li',entry.message));
+ const details=el('details');details.append(el('summary','Riwayat proses'),log);out.append(details);
+ if(job.result)out.append(el('h3','Hasil akhir'),el('pre',job.result));
+}
 const journeys=new Map();
 let previousTasks=new Map(),viewer='';
 const motionPreference=window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -134,6 +202,9 @@ $('#office-preview').onclick=()=>{
  for(const kind of ['pickup','work','delivery'])enqueue(p.id,kind,true);
 };
 function selectDesk(id){
+ if(officeMode==='auto'){
+  (document.getElementById('report-'+id) || $('#auto-panel')).scrollIntoView({block:'start'});return;
+ }
  taskFilter='all';
  selectedDesk=selectedDesk===id?'':id;
  render();
@@ -145,7 +216,7 @@ function renderOffice(board){
  const staff=board.people.map(person=>{
   const tasks=board.tasks.filter(t=>t.owner===person.id);
   const status=tasks.some(t=>t.state==='running')?'Bekerja':tasks.some(t=>t.state==='ready')?'Ada tugas':tasks.length?'Hasil terkirim':'Meja siap';
-  return {...person,status};
+  return {...person,status:person.activity || status};
  });
  if(!staff.some(p=>p.id===selectedDesk))selectedDesk='';
  const chosen=staff.find(p=>p.id===selectedDesk);

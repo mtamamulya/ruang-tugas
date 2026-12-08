@@ -1,6 +1,8 @@
 const $=s=>document.querySelector(s);
 const modal=$('#modal'), panel=$('#modalbody');
 let state,working=false,sequence=0;
+let taskFilter='all', boardSignature='';
+const statusNames={all:'Semua',ready:'Siap dikerjakan',running:'Berjalan',done:'Hasil masuk'};
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;}
 function notice(text){$('#notice').textContent=text;$('#notice').hidden=!text;}
 function show(title){panel.replaceChildren(el('h2',title));if(!modal.open)modal.showModal();}
@@ -32,28 +34,43 @@ function render(){
  $('#acct').textContent=account.connected?'ChatGPT · '+account.name:'ChatGPT belum terhubung';
  $('#connect').textContent=account.connected?'Putuskan akun':'Hubungkan ChatGPT';
  $('#sync').textContent=state.busy?'Proses lokal sedang berjalan':'Tersinkron dengan hub';
- const opened=new Set([...document.querySelectorAll('details[open]')].map(n=>n.dataset.id));
- const lanes=['ready','running','done'].map((status,i)=>{
-  const lane=el('section',undefined,'lane'),tasks=board.tasks.filter(t=>t.state===status && (!selectedDesk || t.owner===selectedDesk));
-  const title=el('h2',['Siap dikerjakan','Sedang berjalan','Hasil masuk'][i]);title.append(el('span',String(tasks.length),'count'));lane.append(title);
-  if(!tasks.length)lane.append(el('p',['Belum ada tugas yang dibagikan.','Belum ada tugas berjalan.','Hasil tugas akan muncul di sini.'][i],'empty'));
-  for(const task of tasks){
-   const card=el('article',undefined,'card');
-   card.append(el('small',board.people.find(p=>p.id===task.owner)?.name || 'Anggota'),el('h3',task.title),el('p',task.brief));
+ const tasks=board.tasks.filter(t=>!selectedDesk || t.owner===selectedDesk);
+ const signature=JSON.stringify([tasks,board.people,board.me.id,taskFilter,selectedDesk,state.pending,state.busy,working,account.connected,tasks.filter(t=>t.state==='running' && t.lease<Date.now()).map(t=>t.id)]);
+ if(signature===boardSignature)return;
+ boardSignature=signature;
+ const filters=$('#taskfilters');
+ for(const [key,name] of Object.entries(statusNames)){
+  let tab=filters.querySelector('[data-filter="'+key+'"]');
+  if(!tab){
+   tab=el('button');tab.type='button';tab.dataset.filter=key;
+   tab.append(el('span',name),el('small'));
+   tab.onclick=()=>{taskFilter=key;render();};filters.append(tab);
+  }
+  tab.setAttribute('aria-pressed',String(taskFilter===key));
+  tab.lastChild.textContent=key==='all'?tasks.length:tasks.filter(t=>t.state===key).length;
+ }
+ const opened=new Set([...$('#board').querySelectorAll('details[open]')].map(n=>n.dataset.id));
+ const cards=[];
+ for(const task of tasks.filter(t=>taskFilter==='all' || t.state===taskFilter)){
+   const status=task.state, card=el('article',undefined,'taskrow');
+   const icon=el('span',status==='done'?'✓':status==='running'?'◷':'≡','taskglyph '+status);
+   icon.setAttribute('aria-hidden','true');
+   const content=el('div',undefined,'taskcontent'), meta=el('div',undefined,'taskmeta');
+   meta.append(el('span',board.people.find(p=>p.id===task.owner)?.name || 'Anggota'),el('span',statusNames[status],'pill '+status));
+   content.append(el('h3',task.title),meta,el('p',task.brief));card.append(icon,content);
    if(status==='done'){
-    const detail=el('details');detail.dataset.id=task.id;detail.open=opened.has(task.id);detail.append(el('summary','Lihat hasil'),el('pre',task.result));card.append(detail);
+    const detail=el('details');detail.dataset.id=task.id;detail.open=opened.has(task.id);detail.append(el('summary','Lihat hasil'),el('pre',task.result));content.append(detail);
    }else if(task.owner===board.me.id){
     const waiting=state.pending.includes(task.id);
     if(waiting || status==='ready' || task.lease<Date.now()){
      const b=button(waiting?'Kirim ulang hasil':'Jalankan & kirim ke leader',()=>api('/run',{id:task.id}));
-     b.disabled=working || state.busy || (!waiting && !account.connected);card.append(b);
+     b.disabled=working || state.busy || (!waiting && !account.connected);content.append(b);
     }
    }
-   lane.append(card);
-  }
-  return lane;
- });
- $('#board').replaceChildren(...lanes);
+   cards.push(card);
+ }
+ if(!cards.length)cards.push(el('p',{all:'Belum ada tugas.',ready:'Belum ada tugas yang siap dikerjakan.',running:'Belum ada tugas yang sedang berjalan.',done:'Belum ada hasil yang masuk.'}[taskFilter],'taskempty'));
+ $('#board').replaceChildren(...cards);
 }
 $('#join').onsubmit=e=>{e.preventDefault();action(async()=>{await api('/join',{key:e.target.key.value});e.target.reset();});};
 $('#close').onclick=()=>modal.close();
@@ -117,6 +134,7 @@ $('#office-preview').onclick=()=>{
  for(const kind of ['pickup','work','delivery'])enqueue(p.id,kind,true);
 };
 function selectDesk(id){
+ taskFilter='all';
  selectedDesk=selectedDesk===id?'':id;
  render();
  document.querySelector('.boardhead').scrollIntoView({block:'start'});

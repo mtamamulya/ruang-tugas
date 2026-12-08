@@ -4,9 +4,10 @@
 <main>
 <section id="welcome"><p class="eyebrow">WORKSPACE TIM</p><h1>Masuk ke ruang tim</h1><p>Gunakan kunci pribadi yang diberikan leader untuk membuka papan tugasmu.</p><form id="join"><label>Kunci tim<input name="key" type="password" autocomplete="off" required></label><button>Masuk ke tim</button></form></section>
 <section id="workspace" hidden>
-<div class="top"><div><p class="eyebrow">WORKSPACE TIM</p><h1>Papan tugas</h1></div><div class="actions" id="leaders" hidden><button id="invite" class="secondary">Tambah anggota</button><button id="create">Buat tugas</button></div></div>
+<div class="top"><div><p class="eyebrow">RUANG TUGAS / STUDIO</p><h1>Kantor tim</h1></div><div class="actions" id="leaders" hidden><button id="invite" class="secondary">Tambah anggota</button><button id="create">Buat tugas</button></div></div>
+<section id="office" aria-label="Kantor virtual"><div class="roomhead"><strong>Ruang kerja</strong><span id="room-count"></span></div><div id="floors"></div></section>
 <div class="account"><div><strong id="acct"></strong><small>Jalankan tugas memakai paket ChatGPT milikmu.</small></div><div class="actions"><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Pemakaian</a><button class="secondary" id="connect"></button></div></div>
-<div id="board"></div><footer><span id="sync">Sinkronisasi otomatis</span><button class="plain" id="leave">Keluar dari tim</button></footer>
+<div class="boardhead"><h2 id="board-title">Papan tugas</h2><button id="clear-filter" class="plain" hidden>Tampilkan semua</button></div><div id="board"></div><footer><span id="sync">Sinkronisasi otomatis</span><button class="plain" id="leave">Keluar dari tim</button></footer>
 </section>
 <p id="notice" role="status" hidden></p>
 </main>
